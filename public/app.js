@@ -4297,7 +4297,11 @@ function renderMarkdown(text){
       .replace(/\*(.+?)\*/g,'<em>$1</em>')
       .replace(/_(.+?)_/g,'<em>$1</em>')
       // inline code
-      .replace(/`([^`]+)`/g,'<code>$1</code>');
+      .replace(/`([^`]+)`/g,'<code>$1</code>')
+      // markdown links [text](url)
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^\)]+)\)/g,'<a href="$2" target="_blank" rel="noopener noreferrer" class="chat-link">$1</a>')
+      // bare URLs — auto-linkify https:// and http://
+      .replace(/(^|[\s(])(https?:\/\/[^\s<>"')\]]+)/g,'$1<a href="$2" target="_blank" rel="noopener noreferrer" class="chat-link">$2</a>');
   };
   for(let i=0;i<lines.length;i++){
     const line=lines[i];

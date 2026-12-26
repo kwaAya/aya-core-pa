@@ -3768,3 +3768,9 @@ button:not(:disabled):active{transform:scale(.95)!important}
 }
 /* first br after no content is just whitespace — suppress it */
 .msg-text br:first-child{display:none}
+
+/* ── chat links ── */
+.chat-link{color:var(--pink);text-decoration:underline;text-decoration-color:rgba(var(--pink-rgb),.4);text-underline-offset:2px;word-break:break-all;transition:text-decoration-color .15s ease}
+.chat-link:hover{text-decoration-color:var(--pink)}
+.msg.user .chat-link{color:rgba(0,0,0,.8);text-decoration-color:rgba(0,0,0,.3)}
+.msg.user .chat-link:hover{text-decoration-color:rgba(0,0,0,.7)}
