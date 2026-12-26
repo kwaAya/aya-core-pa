@@ -1294,6 +1294,22 @@ app.post('/api/push/unsubscribe', requireUser, async (req, res) => {
   }
 });
 
+// Check whether this specific device still has an active push subscription
+// on the server. The client calls this on load to detect silently-expired
+// subscriptions and prompt the user to re-enable push.
+app.post('/api/push/check-subscription', requireUser, async (req, res) => {
+  try {
+    const { endpoint } = req.body || {};
+    if (!endpoint) return res.json({ active: false });
+    const row = await db.prepare(
+      `SELECT id FROM push_subscriptions WHERE user_id = ? AND endpoint = ?`
+    ).get(req.userId, endpoint);
+    res.json({ active: !!row });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // ─── Notification preferences (channel + escalation timing) ─────────────────
 
 app.get('/api/notifications/preferences', requireUser, async (req, res) => {

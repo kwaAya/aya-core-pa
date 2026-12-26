@@ -10,10 +10,18 @@ const { sendPush } = require('./push');
 
 async function notifyUser(userId, text, title = 'Core PA', data = null) {
   try {
-    const row = await db.prepare(`SELECT notification_channel FROM users WHERE id = ?`).get(userId);
+    const row = await db.prepare(`SELECT notification_channel, telegram_chat_id FROM users WHERE id = ?`).get(userId);
     const channel = row?.notification_channel || 'telegram';
-    if (channel === 'telegram' || channel === 'both') sendMessage(text, userId);
-    if (channel === 'push' || channel === 'both') sendPush(userId, title, text, data);
+    const hasTelegram = !!row?.telegram_chat_id;
+
+    // If channel is telegram but user has no Telegram linked, fall back to push
+    // so they're not silently getting nothing.
+    const effectiveChannel = (channel === 'telegram' && !hasTelegram) ? 'push' : channel;
+
+    if (effectiveChannel === 'telegram' || effectiveChannel === 'both') sendMessage(text, userId);
+    if (effectiveChannel === 'push'     || effectiveChannel === 'both') {
+      await sendPush(userId, title, text, data);
+    }
   } catch (err) {
     console.error('[scheduler] notifyUser failed for user', userId, '—', err.message);
   }

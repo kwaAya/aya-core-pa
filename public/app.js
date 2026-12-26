@@ -2254,6 +2254,37 @@ async function loadNotificationPrefs(){
     }else{
       if(notConfigured) notConfigured.style.display='none';
       if(enableRow) enableRow.style.display=wantsPush?'block':'none';
+
+      // If the user wants push and push is configured on the server, check
+      // whether THIS device's subscription is still alive. Subscriptions
+      // silently expire when the browser clears site data, the user reinstalls,
+      // or the browser auto-cleans idle subscriptions. If it's gone, show the
+      // enable button so they can re-subscribe with one tap.
+      if(wantsPush && 'serviceWorker' in navigator && 'PushManager' in window){
+        try{
+          const reg = await navigator.serviceWorker.ready;
+          const existingSub = await reg.pushManager.getSubscription();
+          if(existingSub){
+            // Verify it's still registered on the server too
+            const check = await fetch(API+'/api/push/check-subscription',{
+              method:'POST', headers:{'Content-Type':'application/json'},
+              body: JSON.stringify({endpoint: existingSub.endpoint}),
+            }).then(r=>r.json()).catch(()=>({active:true})); // assume ok on network error
+            if(!check.active){
+              // Server lost the subscription — re-register it silently
+              console.warn('[push] subscription missing from server — re-registering');
+              await fetch(API+'/api/push/subscribe',{
+                method:'POST', headers:{'Content-Type':'application/json'},
+                body: JSON.stringify({subscription: existingSub.toJSON()}),
+              }).catch(()=>{});
+            }
+            const btn=document.getElementById('pushEnableBtn');
+            if(btn){ btn.textContent='enabled on this device ✓'; btn.dataset.help='false'; }
+          }
+          // If no subscription exists on this device, the enable button stays visible
+          // so the user can tap it to re-subscribe
+        }catch(e){ console.warn('[push] subscription check failed:', e.message); }
+      }
     }
   }catch(e){ console.error('[notif] failed to load preferences:', e.message); }
 }

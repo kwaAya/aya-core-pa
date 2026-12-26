@@ -55,10 +55,19 @@ async function removeSubscription(userId, endpoint) {
 }
 
 async function sendPush(userId, title, body, data = null) {
-  if (!isPushConfigured()) return;
+  if (!isPushConfigured()) {
+    console.warn('[push] sendPush called but VAPID keys not configured — notifications suppressed for user', userId);
+    return;
+  }
   try {
     const subs = await db.prepare(`SELECT * FROM push_subscriptions WHERE user_id = ?`).all(userId);
-    if (!subs.length) return;
+    if (!subs.length) {
+      // No subscriptions on file — the user either never enabled push on this
+      // device, or their subscription was cleaned up after a 404/410. Log it
+      // so we can see it in server logs when debugging.
+      console.warn('[push] no subscriptions found for user', userId, '— they may need to re-enable push in Settings');
+      return;
+    }
 
     // `data` rides along so the service worker can deep-link a tap straight
     // to the task instead of just opening the app to whatever's on screen.
