@@ -340,7 +340,7 @@ function checkReminders(){
     }
   }
 }
-setInterval(checkReminders,20000);
+setInterval(checkReminders,60000); // 60s — was 20s, server handles actual firing anyway
 
 /* ── App-wide alarms (start_at / due_at) ─────────────────────────────────────
    Separate from the passive reminder toast above — these are real alarms:
@@ -862,36 +862,39 @@ function _startChatParticles(){
   let curRGB=rgb(),accent=sprite(curRGB);
   const silver=sprite('214,214,226');
   const reduce=window.matchMedia('(prefers-reduced-motion:reduce)').matches;
-  const P=Array.from({length:64},()=>{
-    const z=.25+Math.random()*.75; // depth: small, slow, dim up to big, fast, bright
+  if(reduce){_chatRaf=1;return;} // skip entirely if reduced motion preferred
+  const P=Array.from({length:40},()=>{  // reduced from 64 to 40 particles
+    const z=.25+Math.random()*.75;
     return{x:Math.random()*W,y:Math.random()*H,z,d:6+z*26,sp:5+z*16,
       ang:-Math.PI/2+(Math.random()-.5)*2.4,turn:.15+Math.random()*.35,ph:Math.random()*6.28,
       tw:.5+Math.random()*1.1,tph:Math.random()*6.28,a:.22+z*.5,acc:Math.random()<.55};
   });
   let last=performance.now(),t=0,fr=0;
+  const TARGET_FPS=30, FRAME_MS=1000/TARGET_FPS; // cap at 30fps — was uncapped 60fps
   function draw(now){
-    const dt=Math.min(.05,(now-last)/1000);last=now;t+=dt;
+    _chatRaf=requestAnimationFrame(draw);
+    const delta=now-last;
+    if(delta<FRAME_MS)return; // skip frame to maintain 30fps cap
+    last=now-(delta%FRAME_MS);
+    t+=Math.min(.05,delta/1000);
     if(fr++%30===0){
       if(canvas.offsetWidth!==W||canvas.offsetHeight!==H)resize();
       const c=rgb();if(c!==curRGB){curRGB=c;accent=sprite(c);}
     }
     ctx.clearRect(0,0,W,H);
     const boost=1+_chatPulse*2.2;
-    _chatPulse*=Math.pow(.12,dt);if(_chatPulse<.01)_chatPulse=0;
+    _chatPulse*=Math.pow(.12,delta/1000);if(_chatPulse<.01)_chatPulse=0;
     for(const p of P){
-      if(!reduce){
-        const a=p.ang+Math.sin(t*p.turn+p.ph)*1.1;
-        p.x+=Math.cos(a)*p.sp*boost*dt;p.y+=Math.sin(a)*p.sp*boost*dt;
-      }
+      const a=p.ang+Math.sin(t*p.turn+p.ph)*1.1;
+      p.x+=Math.cos(a)*p.sp*boost*(delta/1000);p.y+=Math.sin(a)*p.sp*boost*(delta/1000);
       const m=p.d;
       if(p.x<-m)p.x=W+m;else if(p.x>W+m)p.x=-m;
       if(p.y<-m)p.y=H+m;else if(p.y>H+m)p.y=-m;
-      const tw=reduce?1:.7+.3*Math.sin(t*p.tw+p.tph);
+      const tw=.7+.3*Math.sin(t*p.tw+p.tph);
       ctx.globalAlpha=Math.min(1,p.a*tw*(1+_chatPulse*.5));
       ctx.drawImage(p.acc?accent:silver,p.x-p.d/2,p.y-p.d/2,p.d,p.d);
     }
-    ctx.globalAlpha=1;
-    _chatRaf=requestAnimationFrame(draw);
+      ctx.globalAlpha=1;
   }
   _chatRaf=requestAnimationFrame(draw);
 }
@@ -5193,7 +5196,7 @@ function _startPolling(){
   _pollTimer=setInterval(()=>{
     if(document.hidden)return; // extra guard; real pause is via visibilitychange
     loadTasks();loadMomentum();checkAlarms();
-  },15000);
+  },60000); // 60s — was 15s, reducing to cut CPU/radio wake-ups and phone heat
 }
 function _stopPolling(){
   if(_pollTimer){clearInterval(_pollTimer);_pollTimer=null;}
