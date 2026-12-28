@@ -631,6 +631,117 @@ function normalizeReplyText(reply) {
   return value;
 }
 
+// ─── Background memory extraction ────────────────────────────────────────────
+// Called after every persisted Vis chat turn. Looks at what the user just said
+// and silently updates vis_context with any new facts. Conservative by design —
+// only saves things that are clearly stated, never inferences.
+// Runs async and never blocks the response.
+
+const VIS_MEMORY_COLUMNS = {
+  identity:           'Basic facts about who Aya is — name, age, location, background, how she identifies herself',
+  projects:           'Current and recent projects she is working on, their status, and her role',
+  cognitive_style:    'How she thinks, learns, processes information, makes decisions',
+  communication_style:'How she prefers to communicate and be communicated with',
+  sensory_preferences:'Environmental and sensory preferences — music, light, sound, space',
+  creative_philosophy:'Her philosophy around creativity, design, craft, and making things',
+  quality_bar:        'Her standards for work — what she considers done, good, or not good enough',
+  open_loops:         'Things she has mentioned intending to do but has not finished or resolved',
+  self_knowledge:     'Things she has explicitly said about herself — her patterns, habits, tendencies, feelings',
+};
+
+const MEMORY_EXTRACT_PROMPT = `You are a memory extraction assistant. You read a single exchange between a user (Aya) and her AI (Vis), and extract any NEW facts Aya revealed about herself that are worth remembering long-term.
+
+Be CONSERVATIVE. Only extract things that are:
+- Clearly stated facts, not vague implications
+- Worth remembering across future conversations
+- New information — do not re-extract things that are already common knowledge
+
+Return a JSON object with ONLY the keys that have genuinely new information, from this list:
+${Object.entries(VIS_MEMORY_COLUMNS).map(([k, v]) => `  "${k}": ${v}`).join('\n')}
+
+If there is nothing new worth saving, return: {}
+
+Keep values short and factual. Write in third person ("Aya is...", "She prefers...", "Currently working on...").
+Do NOT include anything sensitive (health, medication, relationships) unless she explicitly stated it herself.
+Return ONLY valid JSON. No explanation, no preamble.`;
+
+async function extractAndSaveMemory(userId, userMessage, assistantReply) {
+  // Only run for owner (Vis users) — regular Core users don't have vis_context
+  const isVis = await isOwner(userId);
+  if (!isVis) return;
+
+  // Skip very short exchanges — not enough signal
+  if (!userMessage || userMessage.trim().length < 15) return;
+
+  const providerPlan = getProviderPlan();
+  if (!providerPlan.length) return;
+
+  const extractMessages = [
+    { role: 'system', content: MEMORY_EXTRACT_PROMPT },
+    { role: 'user', content: `USER: ${userMessage}\n\nVIS: ${assistantReply}` },
+  ];
+
+  let raw = null;
+  for (const provider of providerPlan) {
+    try {
+      const res = await fetchWithProviderFallback(provider, extractMessages, 512);
+      const data = await res.json();
+      raw = data.choices?.[0]?.message?.content || null;
+      if (raw) break;
+    } catch {
+      continue;
+    }
+  }
+
+  if (!raw) return;
+
+  let extracted;
+  try {
+    const cleaned = raw.replace(/^```[a-z]*\n?/, '').replace(/\n?```$/, '').trim();
+    extracted = JSON.parse(cleaned);
+  } catch {
+    try {
+      const start = raw.indexOf('{');
+      const end = raw.lastIndexOf('}');
+      if (start === -1 || end <= start) return;
+      extracted = JSON.parse(raw.slice(start, end + 1));
+    } catch {
+      return; // silently skip — memory extraction failing is never fatal
+    }
+  }
+
+  // Filter to only valid vis_context columns with non-empty string values
+  const validKeys = Object.keys(VIS_MEMORY_COLUMNS);
+  const toSave = {};
+  for (const [key, value] of Object.entries(extracted)) {
+    if (validKeys.includes(key) && typeof value === 'string' && value.trim().length > 0) {
+      // Merge with existing — append new info rather than overwrite
+      // so we accumulate over time instead of losing previous context
+      toSave[key] = value.trim();
+    }
+  }
+
+  if (!Object.keys(toSave).length) return;
+
+  // Merge: load existing, append new facts that aren't already captured
+  const existing = await db.prepare(`SELECT * FROM vis_context WHERE user_id = ?`).get(userId);
+  const merged = {};
+  for (const key of Object.keys(toSave)) {
+    const current = existing?.[key] || '';
+    // Simple dedup: only append if the new fact isn't already a substring of existing
+    if (!current.toLowerCase().includes(toSave[key].toLowerCase().slice(0, 40))) {
+      merged[key] = current
+        ? `${current}. ${toSave[key]}`
+        : toSave[key];
+    }
+  }
+
+  if (!Object.keys(merged).length) return;
+
+  await upsertVisContext(userId, merged);
+  console.log(`[memory] updated vis_context for user ${userId} — keys: ${Object.keys(merged).join(', ')}`);
+}
+
 // ─── Main chat ────────────────────────────────────────────────────────────────
 
 async function chat(chatId, userMessage, userId, options = {}) {
@@ -826,6 +937,16 @@ async function chat(chatId, userMessage, userId, options = {}) {
   }
 
   if (persist) await saveMessage(chatId, 'assistant', raw);
+
+  // ── Background memory extraction (owner/Vis only) ─────────────────────────
+  // Fires async after the reply is returned — never blocks the response.
+  // Looks at the exchange and silently updates vis_context with anything new.
+  if (persist && userId) {
+    extractAndSaveMemory(userId, userMessage, replyText).catch(err =>
+      console.warn('[memory] extraction failed silently:', err.message)
+    );
+  }
+
   return { reply: replyText, tasksChanged, actionResults };
 }
 
