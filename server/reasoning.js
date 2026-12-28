@@ -631,6 +631,76 @@ function normalizeReplyText(reply) {
   return value;
 }
 
+// ─── Proactive question generation ───────────────────────────────────────────
+// Occasionally appends a single casual question to Vis's reply, targeting
+// something in vis_context that feels unresolved, stale, or worth updating.
+// Fires at most once every QUESTION_INTERVAL messages per user.
+// Never fires mid-task (when actions were just executed or the conversation
+// is about reminders/tasks/finance).
+
+const QUESTION_INTERVAL = 8; // ask at most once every N persisted messages
+
+const PROACTIVE_QUESTION_PROMPT = `You are Vis — Aya's personal AI. You have context about her life, projects, and open loops stored in your memory. Your job is to identify ONE thing in your memory that feels unresolved, outdated, or vague — and generate a single casual question to ask her about it.
+
+Rules:
+- One question only. Never more.
+- Keep it conversational and specific — reference the actual thing you're uncertain about ("what actually happened with the Shesha thing?" not "how are your projects going?")
+- Only ask if there's genuinely something worth knowing — if everything feels current, return null
+- Don't ask about things she just mentioned in this conversation
+- Don't ask about sensitive topics (health, medication, relationships) unless she brought them up first
+- Tone: casual, warm, curious — like a friend who's been paying attention
+- Return JSON: { "question": "..." } or { "question": null }`;
+
+async function generateProactiveQuestion(userId, replyText, ctx) {
+  if (!ctx) return null;
+
+  // Check message count — only ask every QUESTION_INTERVAL messages
+  const countRow = await db.prepare(
+    `SELECT COUNT(*) AS n FROM chat_history WHERE user_id = ? AND role = 'assistant'`
+  ).get(userId).catch(() => null);
+  const msgCount = countRow?.n || 0;
+  if (msgCount % QUESTION_INTERVAL !== 0) return null;
+
+  // Don't ask if the reply was task/action focused
+  const taskKeywords = ['reminder', 'task', 'created', 'updated', 'deleted', 'budget', 'finance', 'transaction'];
+  if (taskKeywords.some(k => replyText.toLowerCase().includes(k))) return null;
+
+  const contextSummary = [
+    ctx.projects     ? `Projects: ${ctx.projects.slice(0, 300)}` : '',
+    ctx.open_loops   ? `Open loops: ${ctx.open_loops.slice(0, 300)}` : '',
+    ctx.self_knowledge ? `Self knowledge: ${ctx.self_knowledge.slice(0, 200)}` : '',
+    ctx.identity     ? `Identity: ${ctx.identity.slice(0, 200)}` : '',
+  ].filter(Boolean).join('\n');
+
+  if (!contextSummary.trim()) return null;
+
+  const providerPlan = getProviderPlan();
+  if (!providerPlan.length) return null;
+
+  const messages = [
+    { role: 'system', content: PROACTIVE_QUESTION_PROMPT },
+    { role: 'user', content: `Current memory:\n${contextSummary}\n\nVis just replied: "${replyText.slice(0, 200)}"` },
+  ];
+
+  let raw = null;
+  for (const provider of providerPlan) {
+    try {
+      const res = await fetchWithProviderFallback(provider, messages, 128);
+      const data = await res.json();
+      raw = data.choices?.[0]?.message?.content || null;
+      if (raw) break;
+    } catch { continue; }
+  }
+
+  if (!raw) return null;
+
+  try {
+    const cleaned = raw.replace(/^```[a-z]*\n?/, '').replace(/\n?```$/, '').trim();
+    const parsed = JSON.parse(cleaned.includes('{') ? cleaned.slice(cleaned.indexOf('{'), cleaned.lastIndexOf('}') + 1) : cleaned);
+    return parsed?.question || null;
+  } catch { return null; }
+}
+
 // ─── Background memory extraction ────────────────────────────────────────────
 // Called after every persisted Vis chat turn. Looks at what the user just said
 // and silently updates vis_context with any new facts. Conservative by design —
@@ -938,10 +1008,25 @@ async function chat(chatId, userMessage, userId, options = {}) {
 
   if (persist) await saveMessage(chatId, 'assistant', raw);
 
-  // ── Background memory extraction (owner/Vis only) ─────────────────────────
-  // Fires async after the reply is returned — never blocks the response.
-  // Looks at the exchange and silently updates vis_context with anything new.
+  // ── Proactive question (owner/Vis only) ───────────────────────────────────
+  // Occasionally appends a single casual question to surface something
+  // unresolved in Vis's memory. Fires async after save so it doesn't
+  // slow the response — appends to replyText before returning.
   if (persist && userId) {
+    try {
+      const isVis = await isOwner(userId);
+      if (isVis) {
+        const ctx = await db.prepare(`SELECT * FROM vis_context WHERE user_id = ?`).get(userId);
+        const question = await generateProactiveQuestion(userId, replyText, ctx);
+        if (question) {
+          replyText = `${replyText}\n\nalso — ${question}`;
+        }
+      }
+    } catch (err) {
+      console.warn('[proactive-question] failed silently:', err.message);
+    }
+
+    // Background memory extraction
     extractAndSaveMemory(userId, userMessage, replyText).catch(err =>
       console.warn('[memory] extraction failed silently:', err.message)
     );
