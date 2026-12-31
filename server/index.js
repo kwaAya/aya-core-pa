@@ -1315,7 +1315,7 @@ app.post('/api/push/check-subscription', requireUser, async (req, res) => {
 app.get('/api/notifications/preferences', requireUser, async (req, res) => {
   try {
     const row = await db.prepare(
-      `SELECT notification_channel, escalation_prefs, morning_brief_enabled FROM users WHERE id = ?`
+      `SELECT notification_channel, escalation_prefs, morning_brief_enabled, morning_brief_hour FROM users WHERE id = ?`
     ).get(req.userId);
     let escalation = null;
     try { escalation = row?.escalation_prefs ? JSON.parse(row.escalation_prefs) : null; } catch {}
@@ -1323,6 +1323,7 @@ app.get('/api/notifications/preferences', requireUser, async (req, res) => {
       channel: row?.notification_channel || 'telegram',
       escalation: escalation || { high: [5, 15, 60], normal: [60], low: [4320] },
       morningBrief: !!(row?.morning_brief_enabled),
+      morningBriefHour: row?.morning_brief_hour ?? 5,  // UTC hour, default 5 = 07:00 SAST
       pushConfigured: !!getPushPublicKey(),
     });
   } catch (err) {
@@ -1332,9 +1333,13 @@ app.get('/api/notifications/preferences', requireUser, async (req, res) => {
 
 app.post('/api/notifications/preferences', requireUser, async (req, res) => {
   try {
-    const { channel, escalation, morningBrief } = req.body || {};
+    const { channel, escalation, morningBrief, morningBriefHour } = req.body || {};
     if (channel && !['telegram', 'push', 'both', 'none'].includes(channel)) {
       return res.status(400).json({ error: 'invalid channel' });
+    }
+    if (morningBriefHour !== undefined) {
+      const h = parseInt(morningBriefHour, 10);
+      if (isNaN(h) || h < 0 || h > 23) return res.status(400).json({ error: 'morningBriefHour must be 0–23 (UTC)' });
     }
     // Clamp every tier's minutes to something sane so a typo can't set someone
     // up for a ping every 0 minutes forever, or effectively disable escalation
@@ -1357,6 +1362,7 @@ app.post('/api/notifications/preferences', requireUser, async (req, res) => {
     if (channel)                      { sets.push('notification_channel = ?'); vals.push(channel); }
     if (escalationJson)               { sets.push('escalation_prefs = ?');     vals.push(escalationJson); }
     if (morningBrief !== undefined)   { sets.push('morning_brief_enabled = ?'); vals.push(morningBrief ? 1 : 0); }
+    if (morningBriefHour !== undefined) { sets.push('morning_brief_hour = ?'); vals.push(parseInt(morningBriefHour, 10)); }
     if (!sets.length) return res.json({ ok: true });
 
     vals.push(req.userId);

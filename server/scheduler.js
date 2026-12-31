@@ -393,12 +393,16 @@ async function sendMorningBrief() {
   const dow    = new Date(today + 'T00:00:00').toLocaleDateString('en-ZA', { weekday: 'long', timeZone: SAST });
 
   // Only users who opted in
+  // Determine current UTC hour to match against per-user morning_brief_hour
+  const currentUtcHour = new Date().getUTCHours();
+
   const users = await db.prepare(
     `SELECT DISTINCT u.id FROM users u
      LEFT JOIN push_subscriptions p ON p.user_id = u.id
      WHERE u.morning_brief_enabled = 1
+       AND COALESCE(u.morning_brief_hour, 5) = ?
        AND (u.telegram_chat_id IS NOT NULL OR p.id IS NOT NULL)`
-  ).all();
+  ).all(currentUtcHour);
 
   if (!users.length) return;
   console.log(`[scheduler] sending morning brief to ${users.length} user(s)`);
@@ -848,7 +852,7 @@ function startScheduler() {
   cron.schedule('*/5 * * * *', checkStaleTasks);
   cron.schedule('*/30 * * * *', checkMissedPlanTasks);
   cron.schedule('0 0 * * *',  checkRecurringTasks);
-  cron.schedule('0 5 * * *',  sendMorningBrief);      // 07:00 SAST = 05:00 UTC
+  cron.schedule('0 * * * *',  sendMorningBrief);      // runs every hour, filters by per-user morning_brief_hour (UTC)
   cron.schedule('0 10 * * *', checkBudgetAlerts);
   cron.schedule('0 3 * * 1',  updateBudgetBaselines);
   cron.schedule('0 20 * * 0', sendWeeklyDigest);

@@ -747,13 +747,18 @@
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
         <div>
           <div style="font-size:13.5px;font-weight:500;margin-bottom:2px">morning brief</div>
-          <div style="font-family:'Fira Code',monospace;font-size:10px;color:var(--text4)">daily message at 07:00 — weather, tasks, finance, one-liner</div>
+          <div style="font-family:'Fira Code',monospace;font-size:10px;color:var(--text4)">daily message — weather, tasks, finance, one-liner</div>
         </div>
         <label style="position:relative;display:inline-block;width:44px;height:24px;flex-shrink:0">
           <input type="checkbox" id="morningBriefToggle" style="opacity:0;width:0;height:0;position:absolute">
           <span id="morningBriefTrack" style="position:absolute;inset:0;border-radius:999px;background:var(--surface3);border:1px solid var(--border);transition:background .2s,border-color .2s;cursor:pointer"></span>
           <span id="morningBriefThumb" style="position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--text4);transition:transform .2s,background .2s;pointer-events:none"></span>
         </label>
+      </div>
+      <div id="morningBriefTimeRow" style="display:flex;align-items:center;gap:10px;margin-top:8px;margin-bottom:2px">
+        <span style="font-size:12px;color:var(--text4);font-family:'Fira Code',monospace">send at</span>
+        <select id="morningBriefTimeSelect" style="background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:12px;padding:4px 8px;cursor:pointer;font-family:'Fira Code',monospace"></select>
+        <span id="morningBriefLocalTime" style="font-size:11px;color:var(--text4);font-family:'Fira Code',monospace"></span>
       </div>
 
       <div style="height:1px;background:var(--border);margin:16px 0"></div>

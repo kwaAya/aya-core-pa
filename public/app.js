@@ -2240,13 +2240,33 @@ async function loadNotificationPrefs(){
     if(escNormal) escNormal.value=formatMinutesList(d.escalation.normal||[]);
     if(escLow)    escLow.value=formatMinutesList(d.escalation.low||[]);
 
-    // Morning brief toggle
+    // Morning brief toggle + time picker
     const mbToggle=document.getElementById('morningBriefToggle');
     const mbTrack=document.getElementById('morningBriefTrack');
     const mbThumb=document.getElementById('morningBriefThumb');
+    const mbTimeSelect=document.getElementById('morningBriefTimeSelect');
+    const mbLocalTime=document.getElementById('morningBriefLocalTime');
+
+    // Populate time select with hours 00:00–23:00 UTC, showing local time alongside
+    if(mbTimeSelect && !mbTimeSelect.options.length){
+      for(let utcH=0;utcH<24;utcH++){
+        const localH=new Date(Date.UTC(2000,0,1,utcH,0,0)).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',hour12:false});
+        const opt=document.createElement('option');
+        opt.value=utcH;
+        opt.textContent=`${String(utcH).padStart(2,'0')}:00 UTC`;
+        opt.dataset.local=localH;
+        mbTimeSelect.appendChild(opt);
+      }
+    }
+
     if(mbToggle){
       mbToggle.checked=!!d.morningBrief;
       _applyMorningBriefToggle(!!d.morningBrief,mbTrack,mbThumb);
+    }
+    if(mbTimeSelect){
+      mbTimeSelect.value = d.morningBriefHour ?? 5;
+      const sel = mbTimeSelect.options[mbTimeSelect.selectedIndex];
+      if(mbLocalTime && sel) mbLocalTime.textContent = `= ${sel.dataset.local} your time`;
     }
 
     const enableRow=document.getElementById('pushEnableRow'), notConfigured=document.getElementById('pushNotConfiguredNote');
@@ -2381,11 +2401,28 @@ document.getElementById('morningBriefToggle')?.addEventListener('change', async 
     document.getElementById('morningBriefThumb')
   );
   try {
+    const h = parseInt(document.getElementById('morningBriefTimeSelect')?.value ?? 5, 10);
     await fetch(API+'/api/notifications/preferences', {
       method: 'POST', headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({ morningBrief: on }),
+      body: JSON.stringify({ morningBrief: on, morningBriefHour: h }),
     });
-    notify({ msg: on ? 'morning brief on — see you at 07:00 ☀️' : 'morning brief off' });
+    const sel = document.getElementById('morningBriefTimeSelect');
+    const localStr = sel?.options[sel?.selectedIndex]?.dataset?.local || '';
+    notify({ msg: on ? `morning brief on — see you at ${localStr} ☀️` : 'morning brief off' });
+  } catch { notify({ msg: 'couldn\'t save — try again' }); }
+});
+
+document.getElementById('morningBriefTimeSelect')?.addEventListener('change', async function() {
+  const h = parseInt(this.value, 10);
+  const localStr = this.options[this.selectedIndex]?.dataset?.local || '';
+  const mbLocalTime = document.getElementById('morningBriefLocalTime');
+  if(mbLocalTime) mbLocalTime.textContent = `= ${localStr} your time`;
+  try {
+    await fetch(API+'/api/notifications/preferences', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ morningBriefHour: h }),
+    });
+    notify({ msg: `morning brief time set to ${localStr} ☀️` });
   } catch { notify({ msg: 'couldn\'t save — try again' }); }
 });
 

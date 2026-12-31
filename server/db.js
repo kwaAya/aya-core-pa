@@ -134,6 +134,7 @@ if (USE_PG) {
         ALTER TABLE users ADD COLUMN IF NOT EXISTS notification_channel TEXT NOT NULL DEFAULT 'telegram';
         ALTER TABLE users ADD COLUMN IF NOT EXISTS escalation_prefs TEXT;
         ALTER TABLE users ADD COLUMN IF NOT EXISTS morning_brief_enabled INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS morning_brief_hour INTEGER NOT NULL DEFAULT 5;
         ALTER TABLE users ADD COLUMN IF NOT EXISTS is_owner BOOLEAN NOT NULL DEFAULT FALSE;
         ALTER TABLE vis_context ADD COLUMN IF NOT EXISTS self_knowledge TEXT;
         ALTER TABLE merchant_category_map ADD COLUMN IF NOT EXISTS user_id INTEGER;
@@ -447,6 +448,7 @@ if (USE_PG) {
   if (!userCols.includes('notification_channel')) sqliteDb.exec("ALTER TABLE users ADD COLUMN notification_channel TEXT NOT NULL DEFAULT 'telegram'");
   if (!userCols.includes('escalation_prefs'))           sqliteDb.exec('ALTER TABLE users ADD COLUMN escalation_prefs TEXT');
   if (!userCols.includes('morning_brief_enabled'))      sqliteDb.exec('ALTER TABLE users ADD COLUMN morning_brief_enabled INTEGER NOT NULL DEFAULT 0');
+  if (!userCols.includes('morning_brief_hour'))         sqliteDb.exec('ALTER TABLE users ADD COLUMN morning_brief_hour INTEGER NOT NULL DEFAULT 5'); // 05:00 UTC = 07:00 SAST
   if (!userCols.includes('is_owner'))                   sqliteDb.exec('ALTER TABLE users ADD COLUMN is_owner INTEGER NOT NULL DEFAULT 0');
   // Migrate vis_context to add self_knowledge column if not present
   try {
